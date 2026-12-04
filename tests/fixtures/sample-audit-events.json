@@ -1,0 +1,257 @@
+[
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/production/secrets/db-password",
+    "verb": "get",
+    "user": {
+      "username": "admin",
+      "uid": "admin-uid",
+      "groups": ["system:masters", "system:authenticated"]
+    },
+    "sourceIPs": ["10.0.2.3"],
+    "userAgent": "kubectl/v1.31.0 (linux/amd64) kubernetes/1234567",
+    "objectRef": {
+      "resource": "secrets",
+      "namespace": "production",
+      "name": "db-password",
+      "apiVersion": "v1"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 200
+    },
+    "requestReceivedTimestamp": "2026-12-04T14:23:45.123456Z",
+    "stageTimestamp": "2026-12-04T14:23:45.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"cluster-admins\""
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/production/secrets/api-key",
+    "verb": "get",
+    "user": {
+      "username": "system:anonymous",
+      "groups": ["system:unauthenticated"]
+    },
+    "sourceIPs": ["203.0.113.42"],
+    "userAgent": "curl/7.68.0",
+    "objectRef": {
+      "resource": "secrets",
+      "namespace": "production",
+      "name": "api-key",
+      "apiVersion": "v1"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 403,
+      "message": "Forbidden"
+    },
+    "requestReceivedTimestamp": "2026-12-04T14:35:12.123456Z",
+    "stageTimestamp": "2026-12-04T14:35:12.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "forbid",
+      "authorization.k8s.io/reason": "RBAC: no permissions"
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+    "stage": "ResponseComplete",
+    "requestURI": "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings",
+    "verb": "create",
+    "user": {
+      "username": "admin",
+      "uid": "admin-uid",
+      "groups": ["system:masters", "system:authenticated"]
+    },
+    "sourceIPs": ["10.0.2.5"],
+    "userAgent": "kubectl/v1.31.0 (linux/amd64) kubernetes/1234567",
+    "objectRef": {
+      "resource": "clusterrolebindings",
+      "name": "new-admin-binding",
+      "apiGroup": "rbac.authorization.k8s.io",
+      "apiVersion": "v1"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 201
+    },
+    "requestReceivedTimestamp": "2026-12-04T15:45:23.123456Z",
+    "stageTimestamp": "2026-12-04T15:45:23.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"cluster-admins\""
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "d4e5f6a7-b8c9-0123-def0-234567890123",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/production/pods/database-primary/exec",
+    "verb": "create",
+    "user": {
+      "username": "system:anonymous",
+      "groups": ["system:unauthenticated"]
+    },
+    "sourceIPs": ["198.51.100.5"],
+    "userAgent": "python-requests/2.31.0",
+    "objectRef": {
+      "resource": "pods",
+      "namespace": "production",
+      "name": "database-primary",
+      "apiVersion": "v1",
+      "subresource": "exec"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 403,
+      "message": "Forbidden"
+    },
+    "requestReceivedTimestamp": "2026-12-04T16:22:45.123456Z",
+    "stageTimestamp": "2026-12-04T16:22:45.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "forbid",
+      "authorization.k8s.io/reason": "RBAC: no permissions"
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "e5f6a7b8-c9d0-1234-ef01-345678901234",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/ci-cd/secrets",
+    "verb": "list",
+    "user": {
+      "username": "system:serviceaccount:ci-cd:pipeline-runner",
+      "uid": "pipeline-runner-uid",
+      "groups": ["system:serviceaccounts", "system:serviceaccounts:ci-cd", "system:authenticated"]
+    },
+    "sourceIPs": ["10.128.3.5"],
+    "userAgent": "tekton-pipelines/v0.50.0",
+    "objectRef": {
+      "resource": "secrets",
+      "namespace": "ci-cd",
+      "apiVersion": "v1"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 200
+    },
+    "requestReceivedTimestamp": "2026-12-04T13:15:30.123456Z",
+    "stageTimestamp": "2026-12-04T13:15:30.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": "RBAC: allowed by RoleBinding \"pipeline-runner-secrets\""
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "f6a7b8c9-d0e1-2345-f012-456789012345",
+    "stage": "ResponseComplete",
+    "requestURI": "/apis/rbac.authorization.k8s.io/v1/clusterroles",
+    "verb": "list",
+    "user": {
+      "username": "system:serviceaccount:test:scanner",
+      "uid": "scanner-uid",
+      "groups": ["system:serviceaccounts", "system:serviceaccounts:test", "system:authenticated"]
+    },
+    "sourceIPs": ["10.128.5.99"],
+    "userAgent": "python-requests/2.28.0",
+    "objectRef": {
+      "resource": "clusterroles",
+      "apiGroup": "rbac.authorization.k8s.io",
+      "apiVersion": "v1"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 403,
+      "message": "Forbidden"
+    },
+    "requestReceivedTimestamp": "2026-12-04T15:30:15.123456Z",
+    "stageTimestamp": "2026-12-04T15:30:15.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "forbid",
+      "authorization.k8s.io/reason": "RBAC: no permissions"
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "a7b8c9d0-e1f2-3456-0123-567890123456",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/dev/pods/debug-tools/exec",
+    "verb": "create",
+    "user": {
+      "username": "developer",
+      "uid": "developer-uid",
+      "groups": ["developers", "system:authenticated"]
+    },
+    "sourceIPs": ["10.0.1.8"],
+    "userAgent": "kubectl/v1.31.0 (linux/amd64) kubernetes/1234567",
+    "objectRef": {
+      "resource": "pods",
+      "namespace": "dev",
+      "name": "debug-tools",
+      "apiVersion": "v1",
+      "subresource": "exec"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 200
+    },
+    "requestReceivedTimestamp": "2026-12-04T16:45:30.123456Z",
+    "stageTimestamp": "2026-12-04T16:45:30.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": "RBAC: allowed by RoleBinding \"developers-dev-access\""
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "b8c9d0e1-f2a3-4567-1234-678901234567",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces",
+    "verb": "list",
+    "user": {
+      "username": "system:serviceaccount:openshift-insights:insights-operator",
+      "uid": "insights-operator-uid",
+      "groups": ["system:serviceaccounts", "system:serviceaccounts:openshift-insights", "system:authenticated"]
+    },
+    "sourceIPs": ["10.128.0.15"],
+    "userAgent": "openshift-insights-operator/4.17.0",
+    "objectRef": {
+      "resource": "namespaces",
+      "apiVersion": "v1"
+    },
+    "responseStatus": {
+      "metadata": {},
+      "code": 200
+    },
+    "requestReceivedTimestamp": "2026-12-04T12:00:05.123456Z",
+    "stageTimestamp": "2026-12-04T12:00:05.234567Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": "RBAC: allowed by ClusterRoleBinding \"insights-operator\""
+    }
+  }
+]
