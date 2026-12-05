@@ -9,7 +9,7 @@ import sys
 import os
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-from collections import defaultdict
+from collections import defaultdict, Counter
 
 sys.path.insert(0, os.path.dirname(__file__))
 from query_parser import ParsedQuery
@@ -113,6 +113,8 @@ class StreamingQueryExecutor:
             return self._execute_timeline(query)
         elif query.query_type == 'coverage':
             return self._execute_coverage(query)
+        elif query.query_type == 'new_actors':
+            return self._execute_new_actors(query)
         else:
             result = QueryResult(query.query_type)
             result.success = False
@@ -447,6 +449,96 @@ class StreamingQueryExecutor:
             result.success = False
             result.metadata['error'] = 'No events with timestamps found'
             result.metadata['total_events'] = total_events
+
+        return result
+
+    def _execute_new_actors(self, query: ParsedQuery) -> QueryResult:
+        """
+        Execute new actors query - find actors created in audit logs.
+
+        Args:
+            query: ParsedQuery with optional date filter
+
+        Returns:
+            QueryResult with created actors and their activity
+        """
+        result = QueryResult('new_actors')
+
+        # Track actor creation events
+        actor_creations = {}  # actor -> creation_event
+
+        # Track activity statistics incrementally (memory efficient)
+        actor_stats = defaultdict(lambda: {
+            'count': 0,
+            'verbs': Counter(),
+            'resources': Counter(),
+            'response_codes': Counter(),
+            'sample_events': []  # Only store first 10
+        })
+
+        # Get date filter from modifiers
+        created_after = query.modifiers.get('start_time')
+
+        # Stream events
+        for event in self.parser.parse_all():
+            # Look for creation events
+            if event.verb == 'create' and event.response_code in [200, 201]:
+                if event.resource == 'serviceaccounts':
+                    # ServiceAccount created
+                    actor_name = f"system:serviceaccount:{event.namespace}:{event.resource_name}" if event.namespace and event.resource_name else None
+                    if actor_name:
+                        # Check date filter
+                        if created_after and event.timestamp and event.timestamp < created_after:
+                            continue
+                        actor_creations[actor_name] = event
+
+                elif event.resource == 'users':
+                    # User created
+                    actor_name = event.resource_name
+                    if actor_name:
+                        # Check date filter
+                        if created_after and event.timestamp and event.timestamp < created_after:
+                            continue
+                        actor_creations[actor_name] = event
+
+            # Track activity statistics for new actors (streaming - no bulk storage)
+            if event.actor in actor_creations:
+                stats = actor_stats[event.actor]
+                stats['count'] += 1
+                stats['verbs'][event.verb] += 1
+                stats['resources'][event.resource] += 1
+                stats['response_codes'][event.response_code] += 1
+
+                # Only store first 10 events as samples
+                if len(stats['sample_events']) < 10:
+                    stats['sample_events'].append(event)
+
+        # Build result
+        result.metadata['created_actors'] = []
+
+        for actor, creation_event in sorted(actor_creations.items(), key=lambda x: x[1].timestamp if x[1].timestamp else datetime.min):
+            stats = actor_stats.get(actor, {})
+
+            actor_info = {
+                'actor': actor,
+                'created_at': creation_event.timestamp,
+                'created_by': creation_event.actor,
+                'namespace': creation_event.namespace,
+                'activity_count': stats.get('count', 0),
+                'creation_event': creation_event,
+                'activity': stats.get('sample_events', [])
+            }
+
+            # Add statistics if actor has activity
+            if stats.get('count', 0) > 0:
+                actor_info['top_verbs'] = stats['verbs'].most_common(3)
+                actor_info['top_resources'] = stats['resources'].most_common(3)
+                actor_info['response_codes'] = dict(stats['response_codes'])
+
+            result.metadata['created_actors'].append(actor_info)
+
+        result.success = True
+        result.metadata['total_new_actors'] = len(actor_creations)
 
         return result
 

@@ -193,6 +193,19 @@ class EntityExtractor:
         query_lower = query.lower()
         reference_time = log_end_time if log_end_time else datetime.now()
 
+        # Check for absolute date patterns first (e.g., "after 2026-12-01")
+        # Pattern: after YYYY-MM-DD or created after YYYY-MM-DD
+        absolute_date_pattern = r'(?:after|since)\s+(\d{4}-\d{2}-\d{2})'
+        abs_match = re.search(absolute_date_pattern, query_lower)
+        if abs_match:
+            date_str = abs_match.group(1)
+            try:
+                start_time = datetime.strptime(date_str, '%Y-%m-%d')
+                # End time is now or log_end_time
+                return (start_time, reference_time)
+            except ValueError:
+                pass  # Continue to relative patterns
+
         # Check each time pattern
         for pattern, pattern_type in EntityExtractor.TIME_PATTERNS:
             match = re.search(pattern, query_lower)

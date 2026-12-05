@@ -272,6 +272,67 @@ class AuditAnalyzer:
             else:
                 output_lines.append("No events with timestamps found in logs")
 
+        elif result.query_type == 'new_actors':
+            # Format new actors information
+            created_actors = result.metadata.get('created_actors', [])
+            total = result.metadata.get('total_new_actors', 0)
+
+            if created_actors:
+                output_lines.append("=" * 80)
+                output_lines.append("NEW ACTORS DETECTED")
+                output_lines.append("=" * 80)
+                output_lines.append("")
+                output_lines.append(f"Found {total} new actor(s) created in audit logs:\n")
+
+                for idx, actor_info in enumerate(created_actors, 1):
+                    actor = actor_info['actor']
+                    created_at = actor_info['created_at']
+                    created_by = actor_info['created_by']
+                    activity_count = actor_info['activity_count']
+                    namespace = actor_info.get('namespace', '')
+
+                    output_lines.append(f"{idx}. {actor}")
+                    output_lines.append(f"   Created: {created_at.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+                    output_lines.append(f"   Created by: {created_by}")
+
+                    if namespace:
+                        output_lines.append(f"   Namespace: {namespace}")
+
+                    output_lines.append(f"   Activity: {activity_count} events")
+
+                    # Show top actions if available
+                    if actor_info.get('top_verbs'):
+                        verbs_str = ', '.join(f"{verb}({count})" for verb, count in actor_info['top_verbs'])
+                        output_lines.append(f"   Top actions: {verbs_str}")
+
+                    if actor_info.get('top_resources'):
+                        resources_str = ', '.join(f"{res}({count})" for res, count in actor_info['top_resources'])
+                        output_lines.append(f"   Top resources: {resources_str}")
+
+                    # Show response code distribution
+                    if actor_info.get('response_codes'):
+                        codes = actor_info['response_codes']
+                        codes_str = ', '.join(f"{code}:{count}" for code, count in sorted(codes.items()))
+                        output_lines.append(f"   Response codes: {codes_str}")
+
+                        # Flag suspicious patterns (only if we have activity data)
+                        suspicious = []
+                        if codes.get(403, 0) > 10:
+                            suspicious.append(f"{codes[403]} permission denials")
+                        if 'secret' in str(actor_info.get('top_resources', [])):
+                            suspicious.append("accessing secrets")
+                        if 'clusterrolebinding' in str(actor_info.get('top_resources', [])):
+                            suspicious.append("accessing ClusterRoleBindings")
+
+                        if suspicious:
+                            output_lines.append(f"   ⚠️  Suspicious: {', '.join(suspicious)}")
+
+                    output_lines.append("")
+
+                output_lines.append("=" * 80)
+            else:
+                output_lines.append("No new actors found in audit logs")
+
         return "\n".join(output_lines)
 
     def _has_relative_time(self, query: str) -> bool:

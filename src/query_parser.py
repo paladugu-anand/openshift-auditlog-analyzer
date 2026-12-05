@@ -70,6 +70,11 @@ class QueryParser:
             'indicators': ['time period', 'cover', 'duration', 'logs cover'],
             'base_confidence': 0.95,
         },
+        'new_actors': {
+            'keywords': ['new', 'created after', 'find actors', 'list actors'],
+            'indicators': ['new actor', 'new user', 'new serviceaccount', 'created after', 'actors created'],
+            'base_confidence': 0.90,
+        },
     }
 
     def __init__(self):
