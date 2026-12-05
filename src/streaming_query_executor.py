@@ -125,9 +125,13 @@ class StreamingQueryExecutor:
         """Execute detect query using streaming threat detector."""
         result = QueryResult('detect')
 
-        detector = StreamingThreatDetector(self.config)
+        # Determine which patterns to enable based on query keywords
+        enabled_patterns = self._get_enabled_patterns(query.raw_query, query.modifiers)
 
-        # Pass 1: Stream all events for threat detection
+        # Create detector with only requested patterns enabled
+        detector = StreamingThreatDetector(self.config, enabled_patterns)
+
+        # Pass 1: Stream all events for threat detection (only checks enabled patterns)
         for event in self.parser.parse_all():
             detector.process_event(event)
 
@@ -135,57 +139,61 @@ class StreamingQueryExecutor:
         # Re-streams events only for actors that triggered alerts
         detector.apply_behavioral_analysis(self.parser)
 
-        # Get findings (with behavioral analysis applied)
-        all_findings = detector.get_all_findings()
-
-        # Filter findings based on query modifiers
-        result.findings = self._filter_findings_by_modifiers(all_findings, query.modifiers)
+        # Get findings (already filtered by enabled patterns)
+        result.findings = detector.get_all_findings()
         result.success = True
 
         return result
 
-    def _filter_findings_by_modifiers(self, findings: List, modifiers: Dict[str, Any]) -> List:
+    def _get_enabled_patterns(self, query_text: str, modifiers: Dict[str, Any]) -> Optional[set]:
         """
-        Filter findings based on query modifiers.
+        Determine which threat patterns to enable based on query.
 
         Args:
-            findings: All findings from threat detector
-            modifiers: Query modifiers (external, internal, etc.)
+            query_text: Raw query text
+            modifiers: Query modifiers
 
         Returns:
-            Filtered findings list
+            Set of pattern names to enable, or None for all patterns
         """
-        # If no detection-specific modifiers, return all findings
-        # (time modifiers don't filter threats, they filter events)
-        detection_modifiers = {'external', 'internal', 'failed', 'successful', 'anonymous'}
-        has_detection_modifier = any(modifiers.get(m) for m in detection_modifiers)
+        query_lower = query_text.lower()
 
-        if not has_detection_modifier:
-            return findings
+        # Map threat keywords to pattern names
+        threat_mapping = {
+            'privilege': ['clusterrolebinding_creation', 'rbac_probe'],
+            'escalation': ['clusterrolebinding_creation', 'rbac_probe'],
+            'secret': ['secret_enumeration', 'external_ip_secrets'],
+            'enumeration': ['secret_enumeration'],
+            'reconnaissance': ['reconnaissance', 'rbac_probe'],
+            'impersonation': ['impersonation_external_ip', 'unusual_impersonation',
+                            'impersonation_burst', 'impersonation_sensitive_action'],
+            'impersonate': ['impersonation_external_ip', 'unusual_impersonation',
+                          'impersonation_burst', 'impersonation_sensitive_action'],
+            'anonymous': ['anonymous_burst'],
+            'external': ['external_ip_secrets', 'pods_exec_external', 'impersonation_external_ip'],
+            'pods/exec': ['pods_exec_external', 'pods_exec_internal'],
+            'rbac': ['clusterrolebinding_creation', 'rbac_probe'],
+            '403': ['reconnaissance', 'rbac_probe'],
+            'forbidden': ['reconnaissance', 'rbac_probe'],
+        }
 
-        filtered = []
+        # Check which threat keywords are in the query
+        requested_patterns = set()
+        for keyword, patterns in threat_mapping.items():
+            if keyword in query_lower:
+                requested_patterns.update(patterns)
 
-        # Map modifiers to finding patterns
-        external_patterns = [
-            'external_ip_secrets',
-            'pods_exec_external',
-            'impersonation_external_ip'
-        ]
+        # Also check modifiers
+        if modifiers.get('external'):
+            requested_patterns.update(threat_mapping['external'])
+        if modifiers.get('anonymous'):
+            requested_patterns.update(threat_mapping['anonymous'])
 
-        anonymous_patterns = [
-            'anonymous_burst'
-        ]
+        # If no specific threat requested, return None (enable all patterns)
+        if not requested_patterns:
+            return None
 
-        # Filter based on modifiers
-        for finding in findings:
-            # External IP filter
-            if modifiers.get('external') and finding.pattern in external_patterns:
-                filtered.append(finding)
-            # Anonymous filter
-            elif modifiers.get('anonymous') and finding.pattern in anonymous_patterns:
-                filtered.append(finding)
-
-        return filtered
+        return requested_patterns
 
     def _execute_trace(self, query: ParsedQuery) -> QueryResult:
         """

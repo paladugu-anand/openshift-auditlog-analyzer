@@ -71,15 +71,18 @@ class ActorWindow:
 class StreamingThreatDetector:
     """Streaming threat detector with minimal memory footprint."""
 
-    def __init__(self, config: Optional[Config] = None):
+    def __init__(self, config: Optional[Config] = None, enabled_patterns: Optional[set] = None):
         """
         Initialize streaming detector.
 
         Args:
             config: Optional Config instance
+            enabled_patterns: Optional set of pattern names to check.
+                            If None, all patterns are enabled.
         """
         self.config = config or Config()
         self.ip_classifier = IPClassifier()
+        self.enabled_patterns = enabled_patterns  # None = all patterns enabled
 
         # Windowed state for velocity patterns
         self.actor_windows = defaultdict(lambda: ActorWindow(window_seconds=300))
@@ -94,6 +97,12 @@ class StreamingThreatDetector:
 
         # Counters for deduplication
         self.finding_keys = set()
+
+    def _is_pattern_enabled(self, pattern_name: str) -> bool:
+        """Check if a pattern should be checked."""
+        if self.enabled_patterns is None:
+            return True  # All patterns enabled
+        return pattern_name in self.enabled_patterns
 
     def process_event(self, event) -> List[Finding]:
         """
@@ -120,23 +129,35 @@ class StreamingThreatDetector:
         # Track lightweight behavioral metrics
         self.actor_metrics[event.actor].add_event(event)
 
-        # Check per-event patterns (no state needed)
-        new_findings.extend(self._check_external_ip_secrets(event))
-        new_findings.extend(self._check_clusterrolebinding_creation(event))
-        new_findings.extend(self._check_pods_exec_external(event))
-        new_findings.extend(self._check_pods_exec_internal(event))
+        # Check per-event patterns (only if enabled)
+        if self._is_pattern_enabled('external_ip_secrets'):
+            new_findings.extend(self._check_external_ip_secrets(event))
+        if self._is_pattern_enabled('clusterrolebinding_creation'):
+            new_findings.extend(self._check_clusterrolebinding_creation(event))
+        if self._is_pattern_enabled('pods_exec_external'):
+            new_findings.extend(self._check_pods_exec_external(event))
+        if self._is_pattern_enabled('pods_exec_internal'):
+            new_findings.extend(self._check_pods_exec_internal(event))
 
-        # Check impersonation patterns
-        new_findings.extend(self._check_impersonation_external_ip(event))
-        new_findings.extend(self._check_unusual_impersonation(event))
-        new_findings.extend(self._check_impersonation_sensitive_action(event))
+        # Check impersonation patterns (only if enabled)
+        if self._is_pattern_enabled('impersonation_external_ip'):
+            new_findings.extend(self._check_impersonation_external_ip(event))
+        if self._is_pattern_enabled('unusual_impersonation'):
+            new_findings.extend(self._check_unusual_impersonation(event))
+        if self._is_pattern_enabled('impersonation_sensitive_action'):
+            new_findings.extend(self._check_impersonation_sensitive_action(event))
 
-        # Check velocity patterns (using windowed state)
-        new_findings.extend(self._check_secret_enumeration(event))
-        new_findings.extend(self._check_reconnaissance(event))
-        new_findings.extend(self._check_anonymous_burst(event))
-        new_findings.extend(self._check_rbac_probe(event))
-        new_findings.extend(self._check_impersonation_burst(event))
+        # Check velocity patterns (only if enabled)
+        if self._is_pattern_enabled('secret_enumeration'):
+            new_findings.extend(self._check_secret_enumeration(event))
+        if self._is_pattern_enabled('reconnaissance'):
+            new_findings.extend(self._check_reconnaissance(event))
+        if self._is_pattern_enabled('anonymous_burst'):
+            new_findings.extend(self._check_anonymous_burst(event))
+        if self._is_pattern_enabled('rbac_probe'):
+            new_findings.extend(self._check_rbac_probe(event))
+        if self._is_pattern_enabled('impersonation_burst'):
+            new_findings.extend(self._check_impersonation_burst(event))
 
         # Deduplicate and add to findings list
         for finding in new_findings:
