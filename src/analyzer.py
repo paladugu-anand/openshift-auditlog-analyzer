@@ -55,6 +55,10 @@ class AuditAnalyzer:
         Returns:
             Formatted result string
         """
+        # Handle help command
+        if query_text.strip().lower() in ['help', '?', 'help me', 'show help', 'commands']:
+            return self._show_help()
+
         # Check if query has relative timeframe (last hour, last 2 days, etc.)
         log_end_time = None
         if self._has_relative_time(query_text):
@@ -334,6 +338,81 @@ class AuditAnalyzer:
                 output_lines.append("No new actors found in audit logs")
 
         return "\n".join(output_lines)
+
+    def _show_help(self) -> str:
+        """Show help with available query types and examples."""
+        return """
+OpenShift Audit Log Analyzer - Help
+
+═══════════════════════════════════════════════════════════════════
+QUICK START COMMANDS
+═══════════════════════════════════════════════════════════════════
+
+find all threats
+what did kube:admin do in the last hour?
+what time period do these logs cover?
+find new actors created after 2026-12-01
+
+═══════════════════════════════════════════════════════════════════
+CORE QUERIES
+═══════════════════════════════════════════════════════════════════
+
+Trace Activity:
+  what did kube:admin do?
+  trace serviceaccount argocd-manager
+  show activity for system:masters
+
+Audit Access:
+  who deleted secret/github-token?
+  who accessed production namespace?
+  who created clusterrolebinding test-admin?
+
+Verify Actions:
+  did user admin create clusterrolebindings?
+  did anyone access secrets from external IP?
+
+Timeline:
+  when was secret/db-password last accessed?
+
+═══════════════════════════════════════════════════════════════════
+THREAT DETECTION
+═══════════════════════════════════════════════════════════════════
+
+find all threats              - Run all detections
+find external ips             - External IP access
+find privilege escalation     - RBAC changes
+detect secret enumeration     - Credential harvesting
+find reconnaissance           - Permission probing
+detect anonymous access       - Unauthenticated bursts
+find impersonation activity   - Impersonation abuse
+
+═══════════════════════════════════════════════════════════════════
+UTILITY QUERIES
+═══════════════════════════════════════════════════════════════════
+
+what time period do these logs cover?
+find new actors created after 2026-12-01
+
+═══════════════════════════════════════════════════════════════════
+TIME FILTERS
+═══════════════════════════════════════════════════════════════════
+
+Add to any query:
+  in the last hour
+  in the last 30 minutes
+  in the last 2 hours
+  after 2026-12-01
+
+═══════════════════════════════════════════════════════════════════
+TIPS
+═══════════════════════════════════════════════════════════════════
+
+• All queries use natural language - no fixed syntax
+• Use either format: secret/name OR secret name
+• Usernames with colons work: kube:admin, system:masters
+• Type exact examples above or phrase naturally
+• Full documentation: QUERY-REFERENCE.md
+"""
 
     def _has_relative_time(self, query: str) -> bool:
         """Check if query contains relative time expressions."""
