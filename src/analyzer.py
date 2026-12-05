@@ -234,6 +234,44 @@ class AuditAnalyzer:
             else:
                 output_lines.append(f"No activity found for {parsed_query.actor}")
 
+        elif result.query_type == 'coverage':
+            # Format coverage information
+            if result.metadata.get('earliest') and result.metadata.get('latest'):
+                earliest = result.metadata['earliest']
+                latest = result.metadata['latest']
+                duration_days = result.metadata['duration_days']
+                duration_hours = result.metadata['duration_hours']
+                total_events = result.metadata['total_events']
+                events_rate = result.metadata.get('events_rate_per_hour', 0)
+
+                output_lines.append("=" * 80)
+                output_lines.append("LOG COVERAGE ANALYSIS")
+                output_lines.append("=" * 80)
+                output_lines.append("")
+                output_lines.append(f"Earliest event: {earliest.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+                output_lines.append(f"Latest event:   {latest.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+                output_lines.append("")
+
+                # Format duration nicely
+                days = int(duration_days)
+                hours = int(duration_hours % 24)
+                minutes = int((duration_hours * 60) % 60)
+
+                if days > 0:
+                    output_lines.append(f"Duration: {days} days, {hours} hours, {minutes} minutes")
+                elif hours > 0:
+                    output_lines.append(f"Duration: {hours} hours, {minutes} minutes")
+                else:
+                    output_lines.append(f"Duration: {minutes} minutes")
+
+                output_lines.append("")
+                output_lines.append(f"Total events: {total_events:,}")
+                output_lines.append(f"Average rate: {events_rate:,.0f} events/hour")
+                output_lines.append("")
+                output_lines.append("=" * 80)
+            else:
+                output_lines.append("No events with timestamps found in logs")
+
         return "\n".join(output_lines)
 
     def _has_relative_time(self, query: str) -> bool:

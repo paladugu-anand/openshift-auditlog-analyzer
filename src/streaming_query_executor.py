@@ -111,6 +111,8 @@ class StreamingQueryExecutor:
             return self._execute_verify(query)
         elif query.query_type == 'timeline':
             return self._execute_timeline(query)
+        elif query.query_type == 'coverage':
+            return self._execute_coverage(query)
         else:
             result = QueryResult(query.query_type)
             result.success = False
@@ -392,6 +394,59 @@ class StreamingQueryExecutor:
 
         if last_access:
             result.metadata['last_access'] = last_access
+
+        return result
+
+    def _execute_coverage(self, query: ParsedQuery) -> QueryResult:
+        """
+        Execute coverage query - analyze log time coverage.
+
+        Args:
+            query: ParsedQuery object
+
+        Returns:
+            QueryResult with coverage metadata
+        """
+        result = QueryResult('coverage')
+
+        earliest = None
+        latest = None
+        total_events = 0
+        events_with_timestamps = 0
+
+        # Stream all events to find time boundaries
+        for event in self.parser.parse_all():
+            total_events += 1
+
+            if event.timestamp:
+                events_with_timestamps += 1
+
+                if earliest is None or event.timestamp < earliest:
+                    earliest = event.timestamp
+
+                if latest is None or event.timestamp > latest:
+                    latest = event.timestamp
+
+        # Calculate duration
+        if earliest and latest:
+            duration = latest - earliest
+            duration_seconds = duration.total_seconds()
+
+            result.metadata['earliest'] = earliest
+            result.metadata['latest'] = latest
+            result.metadata['duration_seconds'] = duration_seconds
+            result.metadata['duration_days'] = duration_seconds / 86400
+            result.metadata['duration_hours'] = duration_seconds / 3600
+            result.metadata['duration_minutes'] = duration_seconds / 60
+            result.metadata['total_events'] = total_events
+            result.metadata['events_with_timestamps'] = events_with_timestamps
+            result.metadata['events_rate_per_hour'] = (events_with_timestamps / duration_seconds * 3600) if duration_seconds > 0 else 0
+
+            result.success = True
+        else:
+            result.success = False
+            result.metadata['error'] = 'No events with timestamps found'
+            result.metadata['total_events'] = total_events
 
         return result
 

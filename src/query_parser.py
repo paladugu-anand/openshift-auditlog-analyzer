@@ -65,6 +65,11 @@ class QueryParser:
             'indicators': ['when was', 'last accessed', 'last modified'],
             'base_confidence': 0.85,
         },
+        'coverage': {
+            'keywords': ['what time', 'time period', 'log coverage', 'coverage', 'duration'],
+            'indicators': ['time period', 'cover', 'duration', 'logs cover'],
+            'base_confidence': 0.95,
+        },
     }
 
     def __init__(self):
