@@ -102,3 +102,52 @@ oc create serviceaccount test-malicious-sa -n default
 3. Run analyzer with detection queries
 4. Verify all patterns detected
 
+
+## Impersonation Test Scenarios - Executed 2026-12-05
+
+### Scenario 5: Impersonation + Sensitive Action - Secrets (CRITICAL)
+**Timestamp:** 2026-12-05 18:06:39 UTC
+**Actor:** kube:admin
+**Command:** `oc --as=system:admin get secret pull-secret -n openshift-config`
+**Result:** SUCCESS (200)
+**Expected Detection:** impersonation_sensitive_action (CRITICAL)
+- Impersonated user: system:admin
+- Action: get secrets
+- Resource: pull-secret
+
+### Scenario 6: Impersonation + ClusterRoleBinding Creation (CRITICAL)
+**Timestamp:** 2026-12-05 18:06:54 UTC  
+**Actor:** kube:admin
+**Command:** `oc --as=system:admin create clusterrolebinding test-impersonate-crb-1796494014`
+**Result:** SUCCESS (201)
+**Expected Detection:** 
+- impersonation_sensitive_action (CRITICAL) - impersonation + create ClusterRoleBinding
+- clusterrolebinding_creation (CRITICAL) - ClusterRoleBinding creation
+
+### Scenario 4: Impersonation Burst (HIGH)
+**Timestamp:** 2026-12-05 18:07:23-24 UTC
+**Actor:** kube:admin
+**Commands:** 6 impersonation attempts in <1 second:
+- `oc --as=testuser1 get pods`
+- `oc --as=testuser2 get pods`
+- `oc --as=testuser3 get pods`
+- `oc --as=testuser4 get pods`
+- `oc --as=testuser5 get pods`
+- `oc --as=testuser6 get pods`
+**Result:** All failed (403)
+**Expected Detection:** impersonation_burst (HIGH)
+- 6 unique identities impersonated in <1 second
+
+### Scenario 7: Legitimate Impersonation (baseline - already in logs)
+**Actor:** system:serviceaccount:openshift-insights:operator
+**Impersonated:** system:serviceaccount:openshift-insights:gather
+**Action:** get secrets/router-ca
+**Found in existing logs:** 2026-12-05 03:01:53 UTC
+**Expected Detection:** impersonation_sensitive_action (CRITICAL)
+- Note: Legitimate operator activity, candidate for whitelisting
+
+### Not Tested (requires external IP setup):
+- Scenario 1: Impersonation from External IP (privileged)
+- Scenario 2: Impersonation from External IP (non-privileged)
+- Scenario 3: Unusual Impersonation (lilo → admin) - auth issue
+
