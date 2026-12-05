@@ -64,24 +64,24 @@ class EntityExtractor:
         actors = []
         query_lower = query.lower()
 
-        # Pattern: "user <name>"
-        user_pattern = r'user[:\s]+([a-z0-9._-]+)'
+        # Pattern: "user <name>" (allow colons for names like kube:admin)
+        user_pattern = r'user[:\s]+([a-z0-9._:-]+)'
         for match in re.finditer(user_pattern, query_lower):
             actors.append(match.group(1))
 
-        # Pattern: "serviceaccount/<name>" or "sa/<name>"
-        sa_pattern = r'(?:serviceaccount|sa)[:/]([a-z0-9._-]+)'
+        # Pattern: "serviceaccount/<name>" or "sa/<name>" (allow colons)
+        sa_pattern = r'(?:serviceaccount|sa)[:/]([a-z0-9._:-]+)'
         for match in re.finditer(sa_pattern, query_lower):
             actors.append(match.group(1))
 
         # Pattern: "system:serviceaccount:namespace:name"
-        system_sa_pattern = r'system:serviceaccount:[a-z0-9-]+:([a-z0-9._-]+)'
+        system_sa_pattern = r'system:serviceaccount:[a-z0-9-]+:([a-z0-9._:-]+)'
         for match in re.finditer(system_sa_pattern, query_lower):
             actors.append(match.group(1))
 
         # Pattern: standalone username after "did" or "has"
-        # e.g., "what did rilis do"
-        name_pattern = r'(?:did|has)\s+([a-z][a-z0-9._-]*)\s+(?:do|access|delete|create)'
+        # e.g., "what did rilis do" or "what did kube:admin do"
+        name_pattern = r'(?:did|has)\s+([a-z][a-z0-9._:-]*)\s+(?:do|access|delete|create)'
         for match in re.finditer(name_pattern, query_lower):
             potential_actor = match.group(1)
             # Skip common verbs that might match
