@@ -221,10 +221,16 @@ class QueryParser:
             if actors or resources:
                 entity_count += 1
 
-        # For detect queries, expect modifiers or resource
+        # For detect queries, expect modifiers, resources, or threat keywords
         elif query_type == 'detect':
             expected_entities += 1
-            if modifiers or resources:
+            # Threat keywords are implicit entities (e.g., "find privilege escalation")
+            threat_keywords = ['threat', 'external', 'privilege', 'escalation', 'enumeration',
+                              'reconnaissance', 'impersonation', 'impersonate', 'secret',
+                              'anonymous', 'burst', 'forbidden', '403', 'rbac']
+            has_threat_keyword = any(keyword in query_lower for keyword in threat_keywords)
+
+            if modifiers or resources or has_threat_keyword:
                 entity_count += 1
 
         # For timeline queries, expect resource
