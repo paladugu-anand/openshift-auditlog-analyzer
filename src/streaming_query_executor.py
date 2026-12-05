@@ -136,10 +136,56 @@ class StreamingQueryExecutor:
         detector.apply_behavioral_analysis(self.parser)
 
         # Get findings (with behavioral analysis applied)
-        result.findings = detector.get_all_findings()
+        all_findings = detector.get_all_findings()
+
+        # Filter findings based on query modifiers
+        result.findings = self._filter_findings_by_modifiers(all_findings, query.modifiers)
         result.success = True
 
         return result
+
+    def _filter_findings_by_modifiers(self, findings: List, modifiers: Dict[str, Any]) -> List:
+        """
+        Filter findings based on query modifiers.
+
+        Args:
+            findings: All findings from threat detector
+            modifiers: Query modifiers (external, internal, etc.)
+
+        Returns:
+            Filtered findings list
+        """
+        # If no detection-specific modifiers, return all findings
+        # (time modifiers don't filter threats, they filter events)
+        detection_modifiers = {'external', 'internal', 'failed', 'successful', 'anonymous'}
+        has_detection_modifier = any(modifiers.get(m) for m in detection_modifiers)
+
+        if not has_detection_modifier:
+            return findings
+
+        filtered = []
+
+        # Map modifiers to finding patterns
+        external_patterns = [
+            'external_ip_secrets',
+            'pods_exec_external',
+            'impersonation_external_ip'
+        ]
+
+        anonymous_patterns = [
+            'anonymous_burst'
+        ]
+
+        # Filter based on modifiers
+        for finding in findings:
+            # External IP filter
+            if modifiers.get('external') and finding.pattern in external_patterns:
+                filtered.append(finding)
+            # Anonymous filter
+            elif modifiers.get('anonymous') and finding.pattern in anonymous_patterns:
+                filtered.append(finding)
+
+        return filtered
 
     def _execute_trace(self, query: ParsedQuery) -> QueryResult:
         """
