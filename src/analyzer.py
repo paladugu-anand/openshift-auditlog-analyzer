@@ -7,6 +7,7 @@ Integrates all components to provide natural language query interface.
 
 import sys
 import os
+import re
 from typing import Optional
 
 # Add src to path
@@ -14,11 +15,12 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from audit_log_parser import AuditLogParser
 from query_parser import QueryParser
-from query_executor import QueryExecutor
 from output_formatter import OutputFormatter
 from confidence_handler import ConfidenceHandler
 from result_handler import ResultHandler
 from config import Config
+from streaming_query_executor import StreamingQueryExecutor
+from entity_extractor import EntityExtractor
 
 
 class AuditAnalyzer:
@@ -38,12 +40,9 @@ class AuditAnalyzer:
         # Initialize components
         self.parser = AuditLogParser(audit_path)
         self.query_parser = QueryParser()
-        self.executor = QueryExecutor(self.parser)
+        self.executor = StreamingQueryExecutor(self.parser, self.config)
         self.formatter = OutputFormatter()
         self.confidence_handler = ConfidenceHandler()
-
-        # Cache parsed events (lazy load)
-        self._events = None
 
     def analyze(self, query_text: str, auto_execute: bool = True) -> str:
         """
@@ -56,8 +55,32 @@ class AuditAnalyzer:
         Returns:
             Formatted result string
         """
-        # Parse query
+        # Check if query has relative timeframe (last hour, last 2 days, etc.)
+        log_end_time = None
+        if self._has_relative_time(query_text):
+            print("Detecting relative timeframe - scanning for log bounds...", file=sys.stderr)
+            log_end_time = self.executor._find_latest_timestamp()
+            if log_end_time:
+                print(f"Latest log timestamp: {log_end_time.strftime('%Y-%m-%d %H:%M:%S')}", file=sys.stderr)
+
+        # Parse query (with log end time if relative timeframe detected)
+        from entity_extractor import EntityExtractor
+        entities_dict = {
+            'actors': EntityExtractor.extract_actors(query_text),
+            'resources': EntityExtractor.extract_resources(query_text),
+            'verbs': EntityExtractor.extract_verbs(query_text),
+            'timeframe': EntityExtractor.extract_timeframe(query_text, log_end_time),
+            'modifiers': EntityExtractor.extract_modifiers(query_text),
+        }
+
+        # Use standard parser but we'll override timeframe if needed
         parsed_query = self.query_parser.parse(query_text)
+
+        # Override timeframe with log-relative one if we calculated it
+        if log_end_time and entities_dict['timeframe']:
+            start_time, end_time = entities_dict['timeframe']
+            parsed_query.modifiers['start_time'] = start_time
+            parsed_query.modifiers['end_time'] = end_time
 
         # Handle confidence
         action = self.confidence_handler.handle(parsed_query)
@@ -95,14 +118,17 @@ class AuditAnalyzer:
         Returns:
             Formatted result string
         """
-        # Load events if not cached
-        if self._events is None:
-            print("Loading audit events...", file=sys.stderr)
-            self._events = list(self.parser.parse_all())
-            print(f"Loaded {len(self._events)} events\n", file=sys.stderr)
+        # Execute query using streaming executor (all query types)
+        print("Streaming audit events...", file=sys.stderr)
 
-        # Execute query
-        result = self.executor.execute(parsed_query, events=self._events)
+        try:
+            result = self.executor.execute(parsed_query)
+            print(f"Query completed\n", file=sys.stderr)
+        except Exception as e:
+            import traceback
+            print(f"Error during query execution:", file=sys.stderr)
+            traceback.print_exc()
+            raise
 
         if not result.success:
             return f"Query failed: {result.metadata.get('error', 'Unknown error')}"
@@ -141,6 +167,12 @@ class AuditAnalyzer:
                     result.events,
                     max_rows=self.config.max_display_events
                 ))
+
+                # Show sample audit log evidence
+                output_lines.append(self.formatter.format_event_samples(
+                    result.events,
+                    max_samples=5
+                ))
             else:
                 output_lines.append("No events found.")
 
@@ -161,6 +193,12 @@ class AuditAnalyzer:
 
                 if len(actors) > 10:
                     output_lines.append(f"\n... and {len(actors) - 10} more actors")
+
+                # Show sample audit log evidence from all actors
+                output_lines.append(self.formatter.format_event_samples(
+                    result.events[:20],  # Show samples from first 20 events
+                    max_samples=5
+                ))
             else:
                 output_lines.append("No access events found.")
 
@@ -187,10 +225,32 @@ class AuditAnalyzer:
                     result.events,
                     max_rows=self.config.max_display_events
                 ))
+
+                # Show sample audit log evidence
+                output_lines.append(self.formatter.format_event_samples(
+                    result.events,
+                    max_samples=5
+                ))
             else:
                 output_lines.append(f"No activity found for {parsed_query.actor}")
 
         return "\n".join(output_lines)
+
+    def _has_relative_time(self, query: str) -> bool:
+        """Check if query contains relative time expressions."""
+        relative_patterns = [
+            r'last\s+\d+\s+(?:second|minute|hour|day)',  # last 2 hours
+            r'last\s+(?:second|minute|hour|day)',         # last hour
+            r'in\s+the\s+last\s+(?:second|minute|hour|day)',  # in the last hour
+            r'past\s+\d+\s+(?:second|minute|hour|day)',   # past 3 days
+            r'\btoday\b',
+            r'\byesterday\b',
+        ]
+        query_lower = query.lower()
+        for pattern in relative_patterns:
+            if re.search(pattern, query_lower):
+                return True
+        return False
 
 
 def main():

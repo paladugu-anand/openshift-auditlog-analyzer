@@ -14,8 +14,9 @@ class EntityExtractor:
     """Extract entities from natural language audit queries."""
 
     # Verb patterns (action words)
+    # Note: "access" is intentionally excluded - it's too generic and means "any verb"
     VERB_PATTERNS = {
-        'get': ['get', 'read', 'access', 'accessed', 'view', 'viewed'],
+        'get': ['get', 'read', 'view', 'viewed'],
         'list': ['list', 'listed', 'enumerate', 'enumerated'],
         'create': ['create', 'created', 'add', 'added'],
         'update': ['update', 'updated', 'modify', 'modified', 'edit', 'edited', 'patch', 'patched'],
@@ -103,12 +104,37 @@ class EntityExtractor:
         resources = []
         query_lower = query.lower()
 
-        # Pattern: "resource/name" format
+        # Pattern: "resource/name" format (slash separator)
         resource_name_pattern = r'([a-z]+)/([a-z0-9._-]+)'
         for match in re.finditer(resource_name_pattern, query_lower):
             resource_type = match.group(1)
             resource_name = match.group(2)
             resources.append((resource_type, resource_name))
+
+        # Pattern: "resource name" format (space separator)
+        # Match known resource types followed by a name
+        space_pattern = r'\b(pod|secret|configmap|deployment|service|clusterrolebinding|rolebinding|clusterrole|role|namespace|serviceaccount)\s+([a-z0-9][-a-z0-9]*)'
+        for match in re.finditer(space_pattern, query_lower):
+            resource_type = match.group(1)
+            resource_name = match.group(2)
+
+            # Pluralize resource type if needed (K8s uses plural in audit logs)
+            if not resource_type.endswith('s'):
+                if resource_type == 'clusterrolebinding':
+                    resource_type = 'clusterrolebindings'
+                elif resource_type == 'rolebinding':
+                    resource_type = 'rolebindings'
+                elif resource_type == 'clusterrole':
+                    resource_type = 'clusterroles'
+                elif resource_type == 'role':
+                    resource_type = 'roles'
+                else:
+                    resource_type = resource_type + 's'
+
+            # Check if already captured by slash pattern
+            already_captured = any(r[0] == resource_type and r[1] == resource_name for r in resources)
+            if not already_captured:
+                resources.append((resource_type, resource_name))
 
         # Pattern: known resource types as standalone
         for resource_type in EntityExtractor.KNOWN_RESOURCES:
@@ -152,18 +178,20 @@ class EntityExtractor:
         return verbs
 
     @staticmethod
-    def extract_timeframe(query: str) -> Optional[Tuple[datetime, datetime]]:
+    def extract_timeframe(query: str, log_end_time: Optional[datetime] = None) -> Optional[Tuple[datetime, datetime]]:
         """
         Extract timeframe from query.
 
         Args:
             query: Natural language query
+            log_end_time: Latest timestamp in logs (for relative times like "last hour")
+                         If None, uses current time (live monitoring mode)
 
         Returns:
             Tuple of (start_time, end_time) or None if no timeframe found
         """
         query_lower = query.lower()
-        now = datetime.now()
+        reference_time = log_end_time if log_end_time else datetime.now()
 
         # Check each time pattern
         for pattern, pattern_type in EntityExtractor.TIME_PATTERNS:
@@ -188,18 +216,18 @@ class EntityExtractor:
                 else:
                     continue
 
-                start_time = now - delta
-                end_time = now
+                start_time = reference_time - delta
+                end_time = reference_time
                 return (start_time, end_time)
 
             elif pattern_type == 'today':
-                start_time = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                end_time = now
+                start_time = reference_time.replace(hour=0, minute=0, second=0, microsecond=0)
+                end_time = reference_time
                 return (start_time, end_time)
 
             elif pattern_type == 'yesterday':
-                start_time = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-                end_time = now.replace(hour=0, minute=0, second=0, microsecond=0)
+                start_time = (reference_time - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                end_time = reference_time.replace(hour=0, minute=0, second=0, microsecond=0)
                 return (start_time, end_time)
 
         return None

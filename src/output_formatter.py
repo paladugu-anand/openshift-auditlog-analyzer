@@ -117,29 +117,43 @@ class OutputFormatter:
                 if hasattr(finding, 'count') and finding.count > 1:
                     lines.append(f"   Count: {finding.count}")
 
-                # Display sample events
-                if hasattr(finding, 'events') and finding.events:
-                    sample = finding.events[0]
-
-                    if hasattr(sample, 'resource'):
-                        resource = sample.resource
-                        if hasattr(sample, 'resource_name') and sample.resource_name:
-                            resource = f"{resource}/{sample.resource_name}"
-                        lines.append(f"   Resource: {resource}")
-
-                    if hasattr(sample, 'source_ip'):
-                        lines.append(f"   Source: {sample.source_ip}")
-
-                    if hasattr(sample, 'timestamp') and sample.timestamp:
-                        lines.append(f"   Time: {sample.timestamp.strftime('%Y-%m-%d %H:%M:%S')}")
-
-                    if hasattr(sample, 'response_code'):
-                        lines.append(f"   Response: {sample.response_code}")
-
-                # Display metadata
+                # Display metadata summary
                 if hasattr(finding, 'metadata') and finding.metadata:
                     for key, value in finding.metadata.items():
-                        lines.append(f"   {key}: {value}")
+                        if key not in ['threshold', 'window']:  # Skip technical details
+                            lines.append(f"   {key}: {value}")
+
+                # Display sample audit log events as evidence
+                if hasattr(finding, 'events') and finding.events:
+                    # Show up to 5 sample events
+                    num_samples = min(5, len(finding.events))
+                    lines.append(f"\n   Evidence ({num_samples} of {len(finding.events)} events):")
+
+                    for i, event in enumerate(finding.events[:num_samples], 1):
+                        timestamp = event.timestamp.strftime('%Y-%m-%d %H:%M:%S') if hasattr(event, 'timestamp') and event.timestamp else 'unknown'
+
+                        # Build resource path
+                        resource = event.resource if hasattr(event, 'resource') else 'unknown'
+                        if hasattr(event, 'resource_name') and event.resource_name:
+                            resource = f"{resource}/{event.resource_name}"
+                        if hasattr(event, 'subresource') and event.subresource:
+                            resource = f"{resource}/{event.subresource}"
+
+                        # Format event line
+                        verb = event.verb if hasattr(event, 'verb') else 'unknown'
+                        code = event.response_code if hasattr(event, 'response_code') else 0
+                        source = event.source_ip if hasattr(event, 'source_ip') else 'unknown'
+
+                        lines.append(f"   [{i}] {timestamp}")
+                        lines.append(f"       {event.actor} {verb} {resource}")
+                        lines.append(f"       Response: {code}, Source: {source}")
+
+                        # Add namespace if present
+                        if hasattr(event, 'namespace') and event.namespace:
+                            lines.append(f"       Namespace: {event.namespace}")
+
+                    if len(finding.events) > num_samples:
+                        lines.append(f"   ... {len(finding.events) - num_samples} more events")
 
                 lines.append("")
 
@@ -147,6 +161,121 @@ class OutputFormatter:
         lines.append(f"Total findings: {len(findings)}")
 
         return "\n".join(lines)
+
+    @staticmethod
+    def format_event_samples(events: List[Any], max_samples: int = 10) -> str:
+        """
+        Format sample audit log events as evidence.
+        Shows representative samples grouped by response code.
+
+        Args:
+            events: List of Event objects
+            max_samples: Maximum samples to show
+
+        Returns:
+            Formatted event samples with audit log details
+        """
+        if not events:
+            return ""
+
+        lines = []
+        lines.append("\n" + "=" * 80)
+        lines.append("AUDIT LOG EVIDENCE")
+        lines.append("=" * 80)
+
+        total = len(events)
+
+        # If we have <= max_samples, show all
+        if total <= max_samples:
+            lines.append(f"\nShowing all {total} audit log entries:\n")
+            sample_events = events
+        else:
+            # Group by response code for representative sampling
+            by_code = {}
+            for event in events:
+                code = event.response_code if hasattr(event, 'response_code') else 0
+                if code not in by_code:
+                    by_code[code] = []
+                by_code[code].append(event)
+
+            # Sample from each response code group
+            sample_events = []
+            codes_shown = []
+
+            # Prioritize showing different response codes (403, 200, 201, etc)
+            for code in sorted(by_code.keys(), key=lambda c: (c != 403, c != 200, c)):
+                group = by_code[code]
+                # Take 2-3 samples from each code group
+                samples_per_code = min(3, max(1, max_samples // len(by_code)))
+                sample_events.extend(group[:samples_per_code])
+                codes_shown.append((code, len(group)))
+
+                if len(sample_events) >= max_samples:
+                    sample_events = sample_events[:max_samples]
+                    break
+
+            lines.append(f"\nShowing {len(sample_events)} representative samples from {total} audit log entries:\n")
+
+            # Show distribution
+            dist_parts = [f"{count}×{code}" for code, count in codes_shown]
+            lines.append(f"Response code distribution: {', '.join(dist_parts)}\n")
+
+        # Format samples
+        for i, event in enumerate(sample_events, 1):
+            OutputFormatter._format_single_event(lines, event, i)
+
+        if total > len(sample_events):
+            lines.append(f"\n... {total - len(sample_events)} more audit log entries not shown")
+
+        lines.append("=" * 80)
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_single_event(lines: List[str], event: Any, index: int):
+        """Format a single event's details."""
+        lines.append(f"[{index}] " + "-" * 76)
+
+        # Timestamp
+        timestamp = event.timestamp.strftime('%Y-%m-%d %H:%M:%S UTC') if event.timestamp else 'unknown'
+        lines.append(f"Timestamp: {timestamp}")
+
+        # Actor
+        lines.append(f"Actor:     {event.actor}")
+
+        # Action
+        verb = event.verb if hasattr(event, 'verb') else 'unknown'
+        lines.append(f"Action:    {verb}")
+
+        # Resource
+        resource = event.resource if hasattr(event, 'resource') else 'unknown'
+        if hasattr(event, 'resource_name') and event.resource_name:
+            resource = f"{resource}/{event.resource_name}"
+        if hasattr(event, 'subresource') and event.subresource:
+            resource = f"{resource}/{event.subresource}"
+        lines.append(f"Resource:  {resource}")
+
+        # Namespace
+        if hasattr(event, 'namespace') and event.namespace:
+            lines.append(f"Namespace: {event.namespace}")
+
+        # Source IP
+        source = event.source_ip if hasattr(event, 'source_ip') else 'unknown'
+        lines.append(f"Source IP: {source}")
+
+        # Response
+        code = event.response_code if hasattr(event, 'response_code') else 0
+        lines.append(f"Response:  {code}")
+
+        # User Agent
+        if hasattr(event, 'user_agent'):
+            ua = event.user_agent[:60] + "..." if len(event.user_agent) > 60 else event.user_agent
+            lines.append(f"UserAgent: {ua}")
+
+        # Authorization decision
+        if hasattr(event, 'authorization') and event.authorization:
+            lines.append(f"AuthZ:     {event.authorization}")
+
+        lines.append("")
 
     @staticmethod
     def format_summary(data: Dict[str, Any]) -> str:

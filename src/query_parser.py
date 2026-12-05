@@ -157,6 +157,10 @@ class QueryParser:
             if score > 0:
                 scores[query_type] = score
 
+        # Strong boost for "when" at start - always timeline query
+        if re.match(r'^\s*when\s+', query_lower):
+            scores['timeline'] = 0.95
+
         # Return highest scoring type
         if scores:
             best_type = max(scores.keys(), key=lambda k: scores[k])
