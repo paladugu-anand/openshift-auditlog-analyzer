@@ -33,6 +33,12 @@ class Event:
         user = raw_event.get('user', {})
         self.actor = user.get('username', 'unknown')
 
+        # Extract impersonation information
+        impersonated_user = raw_event.get('impersonatedUser', {})
+        self.impersonated_user = impersonated_user.get('username') if impersonated_user else None
+        self.impersonated_groups = impersonated_user.get('groups', []) if impersonated_user else []
+        self.is_impersonation = bool(self.impersonated_user)
+
         # Extract action
         self.verb = raw_event.get('verb', 'unknown')
 

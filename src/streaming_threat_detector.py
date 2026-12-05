@@ -107,11 +107,17 @@ class StreamingThreatDetector:
         new_findings.extend(self._check_pods_exec_external(event))
         new_findings.extend(self._check_pods_exec_internal(event))
 
+        # Check impersonation patterns
+        new_findings.extend(self._check_impersonation_external_ip(event))
+        new_findings.extend(self._check_unusual_impersonation(event))
+        new_findings.extend(self._check_impersonation_sensitive_action(event))
+
         # Check velocity patterns (using windowed state)
         new_findings.extend(self._check_secret_enumeration(event))
         new_findings.extend(self._check_reconnaissance(event))
         new_findings.extend(self._check_anonymous_burst(event))
         new_findings.extend(self._check_rbac_probe(event))
+        new_findings.extend(self._check_impersonation_burst(event))
 
         # Deduplicate and add to findings list
         for finding in new_findings:
@@ -372,6 +378,153 @@ class StreamingThreatDetector:
         finding.metadata = {
             'threshold': threshold_count,
             'window': threshold_window
+        }
+        return [finding]
+
+    # Impersonation patterns
+
+    def _check_impersonation_external_ip(self, event) -> List[Finding]:
+        """Check for impersonation from external IP."""
+        if not event.is_impersonation:
+            return []
+
+        if not event.source_ip or event.source_ip == 'unknown':
+            return []
+
+        is_external = self.ip_classifier.classify(event.source_ip) == 'external'
+        if not is_external:
+            return []
+
+        # Check if impersonating privileged identity
+        privileged_patterns = ['admin', 'cluster-admin', 'system:masters']
+        is_privileged = any(
+            pattern in (event.impersonated_user or '').lower() or
+            any(pattern in group.lower() for group in event.impersonated_groups)
+            for pattern in privileged_patterns
+        )
+
+        severity = 'critical' if is_privileged else 'high'
+        description = f'Impersonation from external IP {event.source_ip} as {event.impersonated_user}'
+
+        finding = Finding(
+            pattern='impersonation_external_ip',
+            severity=severity,
+            description=description,
+            actor=event.actor
+        )
+        finding.count = 1
+        finding.events = [event]
+        finding.metadata = {
+            'impersonated_user': event.impersonated_user,
+            'impersonated_groups': event.impersonated_groups,
+            'ip': event.source_ip,
+            'resource': event.resource
+        }
+        return [finding]
+
+    def _check_unusual_impersonation(self, event) -> List[Finding]:
+        """Check for unusual impersonation (regular user → admin)."""
+        if not event.is_impersonation:
+            return []
+
+        # Check if impersonating privileged identity
+        privileged_patterns = ['admin', 'cluster-admin', 'system:masters', 'kube:admin']
+        is_privileged = any(
+            pattern in (event.impersonated_user or '').lower() or
+            any(pattern in group.lower() for group in event.impersonated_groups)
+            for pattern in privileged_patterns
+        )
+
+        if not is_privileged:
+            return []
+
+        # Check if actor is non-privileged (doesn't have admin/system in name)
+        actor_privileged = any(pattern in event.actor.lower() for pattern in ['admin', 'system:', 'cluster-admin'])
+
+        if actor_privileged:
+            return []
+
+        finding = Finding(
+            pattern='unusual_impersonation',
+            severity='high',
+            description=f'{event.actor} impersonating {event.impersonated_user}',
+            actor=event.actor
+        )
+        finding.count = 1
+        finding.events = [event]
+        finding.metadata = {
+            'impersonated_user': event.impersonated_user,
+            'impersonated_groups': event.impersonated_groups,
+            'resource': event.resource
+        }
+        return [finding]
+
+    def _check_impersonation_burst(self, event) -> List[Finding]:
+        """Check for impersonation burst (5+ identities in 60s)."""
+        if not event.is_impersonation:
+            return []
+
+        window = self.actor_windows[event.actor]
+        recent_events = window.get_recent_events(seconds=60)
+
+        impersonation_events = [e for e in recent_events if e.is_impersonation]
+
+        # Count unique impersonated identities
+        unique_identities = set(e.impersonated_user for e in impersonation_events if e.impersonated_user)
+
+        if len(unique_identities) < 5:
+            return []
+
+        finding = Finding(
+            pattern='impersonation_burst',
+            severity='high',
+            description=f'{len(unique_identities)} different identities impersonated in 1 minute',
+            actor=event.actor
+        )
+        finding.count = len(unique_identities)
+        finding.events = impersonation_events
+        finding.metadata = {
+            'unique_identities': list(unique_identities)
+        }
+        return [finding]
+
+    def _check_impersonation_sensitive_action(self, event) -> List[Finding]:
+        """Check for impersonation + sensitive action."""
+        if not event.is_impersonation:
+            return []
+
+        # Check for sensitive actions
+        sensitive_actions = [
+            ('clusterrolebindings', 'create'),
+            ('secrets', 'get'),
+            ('secrets', 'list'),
+            ('clusterroles', 'create'),
+        ]
+
+        is_sensitive = any(
+            event.resource == resource and event.verb == verb
+            for resource, verb in sensitive_actions
+        )
+
+        if not is_sensitive:
+            return []
+
+        # Only flag successful actions
+        if event.response_code not in [200, 201]:
+            return []
+
+        finding = Finding(
+            pattern='impersonation_sensitive_action',
+            severity='critical',
+            description=f'{event.actor} impersonated {event.impersonated_user} to {event.verb} {event.resource}',
+            actor=event.actor
+        )
+        finding.count = 1
+        finding.events = [event]
+        finding.metadata = {
+            'impersonated_user': event.impersonated_user,
+            'action': f'{event.verb} {event.resource}',
+            'resource_name': event.resource_name or 'unknown'
         }
         return [finding]
 

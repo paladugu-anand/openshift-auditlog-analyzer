@@ -21,6 +21,7 @@ class Config:
         'anonymous_burst': (20, 60),           # 20 requests in 1 minute
         'velocity_spike': (100, 60),           # 100 requests in 1 minute
         'rbac_probe': (20, 60),                # 20 RBAC 403s in 1 minute
+        'impersonation_burst': (5, 60),        # 5 identities in 1 minute
     }
 
     # Severity assignments for threat patterns
@@ -30,6 +31,8 @@ class Config:
         'clusterrolebinding_creation': 'critical',
         'pods_exec_external': 'critical',
         'pods_attach_external': 'critical',
+        'impersonation_external_ip': 'critical',
+        'impersonation_sensitive_action': 'critical',
 
         # High severity threats
         'secret_enumeration': 'high',
@@ -37,6 +40,8 @@ class Config:
         'rbac_probe': 'high',
         'anonymous_burst': 'high',
         'privilege_escalation': 'high',
+        'unusual_impersonation': 'high',
+        'impersonation_burst': 'high',
 
         # Medium severity
         'off_hours_access': 'medium',

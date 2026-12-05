@@ -57,7 +57,7 @@ class QueryParser:
         },
         'detect': {
             'keywords': ['find', 'detect', 'show', 'search for', 'look for'],
-            'indicators': ['threat', 'external', 'privilege', 'enumeration', 'reconnaissance'],
+            'indicators': ['threat', 'external', 'privilege', 'enumeration', 'reconnaissance', 'impersonation', 'impersonate', 'impersonated'],
             'base_confidence': 0.9,
         },
         'timeline': {
