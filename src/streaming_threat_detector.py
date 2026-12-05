@@ -159,10 +159,18 @@ class StreamingThreatDetector:
         if self._is_pattern_enabled('impersonation_burst'):
             new_findings.extend(self._check_impersonation_burst(event))
 
-        # Deduplicate and add to findings list
+        # Accumulate events into existing findings or add new ones
         for finding in new_findings:
             key = (finding.pattern, finding.actor, finding.metadata.get('resource'))
-            if key not in self.finding_keys:
+            if key in self.finding_keys:
+                # Finding already exists - accumulate events
+                existing = next(f for f in self.findings if
+                              (f.pattern, f.actor, f.metadata.get('resource')) == key)
+                existing.count += finding.count
+                if hasattr(existing, 'events') and hasattr(finding, 'events'):
+                    existing.events.extend(finding.events)
+            else:
+                # New finding - add it
                 self.finding_keys.add(key)
                 self.findings.append(finding)
 
