@@ -1,5 +1,7 @@
 # OpenShift Audit Log Analyzer
 
+**Version 1.0** | Natural language audit log analysis for OpenShift/Kubernetes
+
 Analyze OpenShift/Kubernetes audit logs for security investigations using natural language queries.
 
 ## Features
