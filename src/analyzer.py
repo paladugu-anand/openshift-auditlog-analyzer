@@ -17,6 +17,7 @@ from query_parser import QueryParser
 from query_executor import QueryExecutor
 from output_formatter import OutputFormatter
 from confidence_handler import ConfidenceHandler
+from result_handler import ResultHandler
 from config import Config
 
 
@@ -167,7 +168,21 @@ class AuditAnalyzer:
             # Format trace (actor timeline)
             if result.events:
                 actor = parsed_query.actor or "unknown"
-                output_lines.append(f"Timeline for {actor}:\n")
+
+                # Check if results are large
+                if ResultHandler.should_summarize(result.events):
+                    # Show summary and suggestions
+                    summary_msg = ResultHandler.format_large_result_message(
+                        result.events,
+                        result.query_type,
+                        parsed_query,
+                        self.config.max_display_events
+                    )
+                    output_lines.append(summary_msg)
+                    output_lines.append("")
+                else:
+                    output_lines.append(f"Timeline for {actor}:\n")
+
                 output_lines.append(self.formatter.format_timeline(
                     result.events,
                     max_rows=self.config.max_display_events
