@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from config import Config
 from ip_classifier import IPClassifier
 from threat_pattern_matcher import Finding
+from behavior_analyzer import BehaviorAnalyzer
+from behavior_metrics import BehaviorMetrics
 
 
 class ActorWindow:
@@ -83,6 +85,13 @@ class StreamingThreatDetector:
         self.actor_windows = defaultdict(lambda: ActorWindow(window_seconds=300))
         self.findings = []
 
+        # Lightweight behavioral metrics (tracked during first pass)
+        self.actor_metrics = defaultdict(BehaviorMetrics)
+
+        # Track log window boundaries
+        self.log_start = None
+        self.log_end = None
+
         # Counters for deduplication
         self.finding_keys = set()
 
@@ -98,8 +107,18 @@ class StreamingThreatDetector:
         """
         new_findings = []
 
-        # Add to actor's window
+        # Track log window boundaries
+        if event.timestamp:
+            if self.log_start is None or event.timestamp < self.log_start:
+                self.log_start = event.timestamp
+            if self.log_end is None or event.timestamp > self.log_end:
+                self.log_end = event.timestamp
+
+        # Add to actor's window (for velocity detection)
         self.actor_windows[event.actor].add_event(event)
+
+        # Track lightweight behavioral metrics
+        self.actor_metrics[event.actor].add_event(event)
 
         # Check per-event patterns (no state needed)
         new_findings.extend(self._check_external_ip_secrets(event))
@@ -128,12 +147,149 @@ class StreamingThreatDetector:
 
         return new_findings
 
+    def apply_behavioral_analysis(self, parser):
+        """
+        Apply behavioral analysis in optimized second pass.
+
+        Only analyzes actors that:
+        1. Have findings AND
+        2. Show patterns suggesting they might be legitimate (need analysis)
+
+        Args:
+            parser: AuditLogParser instance to re-stream events
+        """
+        if not self.log_start or not self.log_end:
+            return
+
+        # Optimization 1: Skip if no findings
+        if not self.findings:
+            print("No findings detected - skipping behavioral analysis", flush=True)
+            return
+
+        # Get unique actors with findings
+        actors_with_findings = set(f.actor for f in self.findings)
+
+        # Optimization 2: Filter to actors that need detailed analysis
+        # Based on lightweight metrics collected during first pass
+        actors_to_analyze = []
+        for actor in actors_with_findings:
+            metrics = self.actor_metrics.get(actor)
+            if metrics and metrics.needs_detailed_analysis():
+                actors_to_analyze.append(actor)
+
+        if not actors_to_analyze:
+            print("No actors need detailed behavioral analysis", flush=True)
+            return
+
+        print(f"Performing behavioral analysis on {len(actors_to_analyze)} actors "
+              f"(out of {len(actors_with_findings)} with findings)...", flush=True)
+
+        # Second pass: collect events only for actors that need analysis
+        actor_events = defaultdict(list)
+
+        for event in parser.parse_all():
+            if event.actor in actors_to_analyze:
+                actor_events[event.actor].append(event)
+
+        # Analyze behavior for each actor
+        behavior_analyzer = BehaviorAnalyzer()
+        actor_behaviors = {}
+
+        for actor in actors_to_analyze:
+            if actor_events[actor]:
+                behavior = behavior_analyzer.analyze_actor(
+                    actor,
+                    actor_events[actor],
+                    self.log_start,
+                    self.log_end
+                )
+                actor_behaviors[actor] = behavior
+
+        # Apply behavioral analysis results to findings
+        for finding in self.findings:
+            behavior = actor_behaviors.get(finding.actor)
+            if not behavior:
+                # No detailed analysis done - use metrics for quick classification
+                self._apply_metrics_based_classification(finding)
+                continue
+
+            # Store behavior classification in finding metadata
+            finding.metadata['behavior_pattern'] = behavior.pattern
+            finding.metadata['behavior_confidence'] = behavior.confidence
+
+            # Apply suppression for legitimate patterns
+            if behavior.suppress and self._should_suppress_finding(finding, behavior):
+                finding.metadata['suppressed'] = True
+                finding.metadata['suppress_reason'] = behavior.reason
+
+            # Apply severity boost for suspicious patterns
+            if behavior.severity_boost and not behavior.legitimate:
+                finding.severity = behavior.severity_boost.lower()
+                finding.description += f" [BEHAVIORAL ANALYSIS: {behavior.reason}]"
+
+    def _apply_metrics_based_classification(self, finding):
+        """
+        Apply quick classification based on lightweight metrics.
+
+        Used when actor doesn't need full behavioral analysis.
+        """
+        metrics = self.actor_metrics.get(finding.actor)
+        if not metrics:
+            return
+
+        # High forbidden ratio = reconnaissance
+        if metrics.get_forbidden_ratio() > 0.7:
+            finding.metadata['behavior_pattern'] = 'reconnaissance'
+            finding.metadata['behavior_confidence'] = 0.75
+            # Don't suppress - this is suspicious
+
+        # Many creates = possible install or escalation
+        elif metrics.get_create_ratio() > 0.5:
+            finding.metadata['behavior_pattern'] = 'creation_burst'
+            finding.metadata['behavior_confidence'] = 0.70
+            # Don't suppress - needs investigation
+
+    def _should_suppress_finding(self, finding: Finding, behavior) -> bool:
+        """
+        Determine if finding should be suppressed based on behavior.
+
+        Args:
+            finding: Finding to check
+            behavior: ActorBehavior analysis result
+
+        Returns:
+            True if finding should be suppressed
+        """
+        # Suppress reconciliation loop findings
+        if behavior.pattern == 'reconciliation_loop':
+            if finding.pattern in ['secret_enumeration', 'velocity_spike', 'reconnaissance']:
+                return True
+
+        # Suppress operator install findings
+        if behavior.pattern == 'operator_install':
+            if finding.pattern in ['secret_enumeration', 'velocity_spike']:
+                return True
+
+        # Suppress garbage collection findings
+        if behavior.pattern == 'garbage_collection':
+            return True
+
+        # Don't suppress anything else
+        return False
+
     def get_all_findings(self) -> List[Finding]:
         """Get all findings detected so far."""
+        # Separate suppressed and active findings
+        active_findings = [f for f in self.findings if not f.metadata.get('suppressed')]
+        suppressed_findings = [f for f in self.findings if f.metadata.get('suppressed')]
+
         # Sort by severity then count
         severity_order = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3}
-        self.findings.sort(key=lambda f: (severity_order.get(f.severity, 4), -f.count))
-        return self.findings
+        active_findings.sort(key=lambda f: (severity_order.get(f.severity, 4), -f.count))
+        suppressed_findings.sort(key=lambda f: (severity_order.get(f.severity, 4), -f.count))
+
+        # Return active findings first, then suppressed
+        return active_findings + suppressed_findings
 
     # Per-event patterns (no state needed)
 

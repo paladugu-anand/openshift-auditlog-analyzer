@@ -123,11 +123,15 @@ class StreamingQueryExecutor:
 
         detector = StreamingThreatDetector(self.config)
 
-        # Stream events
+        # Pass 1: Stream all events for threat detection
         for event in self.parser.parse_all():
             detector.process_event(event)
 
-        # Get findings
+        # Pass 2: Behavioral analysis on actors with findings
+        # Re-streams events only for actors that triggered alerts
+        detector.apply_behavioral_analysis(self.parser)
+
+        # Get findings (with behavioral analysis applied)
         result.findings = detector.get_all_findings()
         result.success = True
 

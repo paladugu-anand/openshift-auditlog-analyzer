@@ -91,9 +91,13 @@ class OutputFormatter:
         if not findings:
             return "✅ No threats detected."
 
-        # Group by severity
+        # Separate active and suppressed findings
+        active_findings = [f for f in findings if not f.metadata.get('suppressed', False)]
+        suppressed_findings = [f for f in findings if f.metadata.get('suppressed', False)]
+
+        # Group active findings by severity
         by_severity = {}
-        for finding in findings:
+        for finding in active_findings:
             severity = finding.severity
             if severity not in by_severity:
                 by_severity[severity] = []
@@ -157,8 +161,37 @@ class OutputFormatter:
 
                 lines.append("")
 
-        # Summary
-        lines.append(f"Total findings: {len(findings)}")
+        # Summary of active findings
+        if active_findings:
+            lines.append(f"Active findings: {len(active_findings)}")
+
+        # Display suppressed findings section
+        if suppressed_findings:
+            lines.append("\n" + "=" * 80)
+            lines.append("🔇 SUPPRESSED FINDINGS (Legitimate Activity)")
+            lines.append("=" * 80)
+            lines.append("\nThe following findings match legitimate operator behavior patterns:")
+            lines.append(f"\nSuppressed: {len(suppressed_findings)} finding(s)\n")
+
+            for idx, finding in enumerate(suppressed_findings, 1):
+                # Show reason for suppression
+                suppress_reason = finding.metadata.get('suppress_reason', 'Unknown reason')
+                behavior_pattern = finding.metadata.get('behavior_pattern', 'unknown')
+
+                lines.append(f"{idx}. {finding.description}")
+                lines.append(f"   Actor: {finding.actor}")
+                lines.append(f"   Pattern: {behavior_pattern}")
+                lines.append(f"   ✓ Suppressed: {suppress_reason}")
+
+                # Show brief metadata
+                if hasattr(finding, 'count') and finding.count > 1:
+                    lines.append(f"   Count: {finding.count}")
+
+                lines.append("")
+
+        # Overall summary
+        lines.append("=" * 80)
+        lines.append(f"Total: {len(active_findings)} active, {len(suppressed_findings)} suppressed")
 
         return "\n".join(lines)
 
