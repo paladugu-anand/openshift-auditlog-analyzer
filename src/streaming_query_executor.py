@@ -518,16 +518,20 @@ class StreamingQueryExecutor:
         """
         result = QueryResult('new_actors')
 
-        # Track actor creation events
+        from collections import deque
+
+        # Track actor creation events (should be small - typically <100 actors)
         actor_creations = {}  # actor -> creation_event
+        MAX_TRACKED_ACTORS = 500  # Safety limit
 
         # Track activity statistics incrementally (memory efficient)
+        # Using deque with maxlen to enforce hard limit on samples
         actor_stats = defaultdict(lambda: {
             'count': 0,
             'verbs': Counter(),
             'resources': Counter(),
             'response_codes': Counter(),
-            'sample_events': []  # Only store first 10
+            'sample_events': deque(maxlen=5)  # Hard limit: max 5 samples
         })
 
         # Get date filter from modifiers
@@ -544,7 +548,9 @@ class StreamingQueryExecutor:
                         # Check date filter
                         if created_after and event.timestamp and event.timestamp < created_after:
                             continue
-                        actor_creations[actor_name] = event
+                        # Safety limit
+                        if len(actor_creations) < MAX_TRACKED_ACTORS:
+                            actor_creations[actor_name] = event
 
                 elif event.resource == 'users':
                     # User created
@@ -553,7 +559,9 @@ class StreamingQueryExecutor:
                         # Check date filter
                         if created_after and event.timestamp and event.timestamp < created_after:
                             continue
-                        actor_creations[actor_name] = event
+                        # Safety limit
+                        if len(actor_creations) < MAX_TRACKED_ACTORS:
+                            actor_creations[actor_name] = event
 
             # Track activity statistics for new actors (streaming - no bulk storage)
             if event.actor in actor_creations:
@@ -563,9 +571,8 @@ class StreamingQueryExecutor:
                 stats['resources'][event.resource] += 1
                 stats['response_codes'][event.response_code] += 1
 
-                # Only store first 10 events as samples
-                if len(stats['sample_events']) < 10:
-                    stats['sample_events'].append(event)
+                # deque with maxlen=5 automatically limits samples
+                stats['sample_events'].append(event)
 
         # Build result
         result.metadata['created_actors'] = []
