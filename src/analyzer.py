@@ -21,6 +21,7 @@ from result_handler import ResultHandler
 from config import Config
 from streaming_query_executor import StreamingQueryExecutor
 from entity_extractor import EntityExtractor
+from query_router import QueryRouter
 
 
 class AuditAnalyzer:
@@ -43,6 +44,7 @@ class AuditAnalyzer:
         self.executor = StreamingQueryExecutor(self.parser, self.config)
         self.formatter = OutputFormatter()
         self.confidence_handler = ConfidenceHandler()
+        self.router = QueryRouter(audit_path)
 
     def analyze(self, query_text: str, auto_execute: bool = True) -> str:
         """
@@ -122,8 +124,25 @@ class AuditAnalyzer:
         Returns:
             Formatted result string
         """
+        # Route query to optimal backend
+        route = self.router.route(parsed_query.raw_query, parsed_query)
+
+        print(f"Backend: {route.backend.upper()} ({route.reason})", file=sys.stderr)
+
+        # If jq backend, execute with jq
+        if route.backend == 'jq' and route.jq_filter:
+            print(f"Executing optimized query (estimated: {route.estimated_time})...", file=sys.stderr)
+            success, output, raw_lines = self.router.execute_jq(route.jq_filter, parsed_query.query_type)
+
+            if success:
+                return output
+            else:
+                # jq failed, fall back to Python
+                print(f"jq failed: {output}", file=sys.stderr)
+                print("Falling back to Python streaming...", file=sys.stderr)
+
         # Execute query using streaming executor (all query types)
-        print("Streaming audit events...", file=sys.stderr)
+        print(f"Streaming audit events (estimated: {route.estimated_time})...", file=sys.stderr)
 
         try:
             result = self.executor.execute(parsed_query)
@@ -336,6 +355,11 @@ class AuditAnalyzer:
                 output_lines.append("=" * 80)
             else:
                 output_lines.append("No new actors found in audit logs")
+
+        # Add backend indicator for Python streaming queries
+        if route.backend == 'python':
+            output_lines.append("")
+            output_lines.append("⚙️  Query executed using Python streaming (required for complex analysis)")
 
         return "\n".join(output_lines)
 
