@@ -14,6 +14,7 @@ from collections import defaultdict, deque
 sys.path.insert(0, os.path.dirname(__file__))
 from config import Config
 from ip_classifier import IPClassifier
+from resource_classifier import ResourceClassifier
 from threat_pattern_matcher import Finding
 from behavior_analyzer import BehaviorAnalyzer
 from behavior_metrics import BehaviorMetrics
@@ -323,7 +324,16 @@ class StreamingThreatDetector:
     # Per-event patterns (no state needed)
 
     def _check_external_ip_secrets(self, event) -> List[Finding]:
-        """Check for external IP accessing secrets."""
+        """
+        Check for external IP accessing resources.
+
+        Despite the name 'external_ip_secrets' (kept for backward compatibility),
+        this now checks ALL resources and categorizes by risk level.
+
+        This provides comprehensive external IP monitoring as recommended by
+        the accuracy comparison (jq found 503 events across all resources vs
+        Python's original 102 events for secrets only).
+        """
         if not event.source_ip or event.source_ip == 'unknown':
             return []
 
@@ -333,24 +343,41 @@ class StreamingThreatDetector:
         if not is_external:
             return []
 
-        # Check if accessing secrets
-        if 'secret' not in event.resource.lower():
-            return []
-
         # Check for successful access (200) or forbidden (403)
         if event.response_code not in [200, 403]:
             return []
 
+        # Categorize resource by risk level
+        risk_level = ResourceClassifier.categorize(event.resource)
+
+        # Only alert on CRITICAL, HIGH, and MEDIUM risk resources
+        # (skip LOW risk resources like generic pods/list to reduce noise)
+        if risk_level == 'LOW':
+            return []
+
+        # Set severity based on risk level
+        severity_map = {
+            'CRITICAL': 'critical',
+            'HIGH': 'high',
+            'MEDIUM': 'medium'
+        }
+        severity = severity_map.get(risk_level, 'medium')
+
+        # Get risk description
+        risk_desc = ResourceClassifier.get_risk_description(event.resource)
+
         finding = Finding(
-            pattern='external_ip_secrets',
-            severity='critical',
-            description=f'External IP {event.source_ip} accessing secrets',
+            pattern='external_ip_secrets',  # Keep name for compatibility
+            severity=severity,
+            description=f'External IP {event.source_ip} accessing {risk_level} resource: {event.resource}',
             actor=event.actor
         )
         finding.count = 1
         finding.events = [event]
         finding.metadata = {
             'resource': event.resource,
+            'resource_risk': risk_level,
+            'risk_description': risk_desc,
             'ip': event.source_ip,
             'response_code': event.response_code
         }
