@@ -384,8 +384,17 @@ class StreamingThreatDetector:
         return [finding]
 
     def _check_clusterrolebinding_creation(self, event) -> List[Finding]:
-        """Check for ClusterRoleBinding creation."""
-        if event.resource != 'clusterrolebindings':
+        """
+        Check for privilege escalation via role binding creation.
+
+        Risk categorization:
+        - ClusterRoleBinding by human → CRITICAL (cluster-wide privilege for human)
+        - ClusterRoleBinding by SA → HIGH (cluster-wide, but often legitimate operators)
+        - RoleBinding by human → HIGH (namespace privilege for human)
+        - RoleBinding by SA → MEDIUM (namespace-scoped, often legitimate)
+        """
+        # Detect both ClusterRoleBinding and RoleBinding creation
+        if event.resource not in ['clusterrolebindings', 'rolebindings']:
             return []
 
         if event.verb != 'create':
@@ -394,19 +403,70 @@ class StreamingThreatDetector:
         if event.response_code != 201:
             return []
 
+        # Determine if actor is human or service account
+        is_human = self._is_human_actor(event.actor)
+
+        # Categorize by scope and actor type
+        if event.resource == 'clusterrolebindings':
+            # Cluster-wide binding
+            if is_human:
+                severity = 'critical'
+                risk_reason = 'Human actor granting cluster-wide permissions'
+            else:
+                severity = 'high'
+                risk_reason = 'Cluster-wide binding (review if legitimate operator)'
+            scope = 'cluster-wide'
+            pattern = 'clusterrolebinding_creation'
+        else:
+            # Namespace-scoped binding
+            if is_human:
+                severity = 'high'
+                risk_reason = 'Human actor granting namespace permissions'
+            else:
+                severity = 'medium'
+                risk_reason = 'Namespace-scoped binding'
+            scope = f'namespace: {event.namespace}' if event.namespace else 'unknown namespace'
+            pattern = 'rolebinding_creation'
+
         finding = Finding(
-            pattern='clusterrolebinding_creation',
-            severity='critical',
-            description=f'ClusterRoleBinding created by {event.actor}',
+            pattern=pattern,
+            severity=severity,
+            description=f'{event.actor} created {event.resource}',
             actor=event.actor
         )
         finding.count = 1
         finding.events = [event]
         finding.metadata = {
             'resource': event.resource,
-            'resource_name': event.resource_name or 'unknown'
+            'resource_name': event.resource_name or 'unknown',
+            'scope': scope,
+            'is_human_actor': is_human,
+            'risk_reason': risk_reason
         }
         return [finding]
+
+    def _is_human_actor(self, actor: str) -> bool:
+        """
+        Determine if actor is a human user vs service account.
+
+        ServiceAccounts: system:serviceaccount:namespace:name
+        System components: system:kube-controller-manager, system:node:...
+        Humans: kube:admin, user@company.com, john.doe
+        """
+        if not actor:
+            return False
+
+        # Service accounts
+        if actor.startswith('system:serviceaccount:'):
+            return False
+
+        # System components (but not service accounts)
+        if actor.startswith('system:'):
+            return False
+
+        # Everything else is likely human
+        # Examples: kube:admin, user@company.com, admin, john-doe
+        return True
 
     def _check_pods_exec_external(self, event) -> List[Finding]:
         """Check for pods/exec from external IP."""

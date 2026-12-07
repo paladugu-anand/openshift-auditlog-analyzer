@@ -115,17 +115,49 @@ class OutputFormatter:
             lines.append(f"\n{icon}: {len(severity_findings)} finding(s)\n")
 
             for idx, finding in enumerate(severity_findings, 1):
+                # Title
                 lines.append(f"{idx}. {finding.description}")
+
+                # Always show actor
                 lines.append(f"   Actor: {finding.actor}")
 
+                # Always show count if > 1
                 if hasattr(finding, 'count') and finding.count > 1:
                     lines.append(f"   Count: {finding.count}")
 
-                # Display metadata summary
+                # Standardized metadata display
                 if hasattr(finding, 'metadata') and finding.metadata:
+                    # Priority order for consistent display
+                    priority_fields = [
+                        ('pattern', 'Pattern'),
+                        ('scope', 'Scope'),
+                        ('risk_reason', 'Risk'),
+                        ('resource', 'Resource'),
+                        ('resource_name', 'Name'),
+                        ('resource_risk', 'Resource Risk'),
+                    ]
+
+                    # Display priority fields first (if present)
+                    for key, label in priority_fields:
+                        if key in finding.metadata:
+                            value = finding.metadata[key]
+                            # Skip if value is None, empty, or 'unknown'
+                            if value and value != 'unknown':
+                                lines.append(f"   {label}: {value}")
+
+                    # Display remaining metadata (excluding internal fields)
+                    skip_fields = {
+                        'threshold', 'window', 'suppressed', 'suppress_reason',
+                        'behavior_pattern', 'behavior_confidence', 'is_human_actor',
+                        # Already shown as priority
+                        'pattern', 'scope', 'risk_reason', 'resource', 'resource_name', 'resource_risk'
+                    }
+
                     for key, value in finding.metadata.items():
-                        if key not in ['threshold', 'window']:  # Skip technical details
-                            lines.append(f"   {key}: {value}")
+                        if key not in skip_fields and value and value != 'unknown':
+                            # Format key nicely (convert underscores to spaces, title case)
+                            label = key.replace('_', ' ').title()
+                            lines.append(f"   {label}: {value}")
 
                 # Display sample audit log events as evidence
                 if hasattr(finding, 'events') and finding.events:
