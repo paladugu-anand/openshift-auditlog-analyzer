@@ -246,6 +246,35 @@ class EntityExtractor:
         return None
 
     @staticmethod
+    def extract_ip_address(query: str) -> Optional[str]:
+        """
+        Extract IP address from query.
+
+        Args:
+            query: Natural language query string
+
+        Returns:
+            IP address string or None
+        """
+        # IPv4 pattern (matches xxx.xxx.xxx.xxx)
+        ipv4_pattern = r'\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b'
+        match = re.search(ipv4_pattern, query)
+        if match:
+            ip = match.group(1)
+            # Basic validation (each octet should be 0-255)
+            octets = ip.split('.')
+            if all(0 <= int(octet) <= 255 for octet in octets):
+                return ip
+
+        # IPv6 pattern (simplified - matches ::1, fe80::, etc.)
+        ipv6_pattern = r'\b([0-9a-fA-F:]+::[0-9a-fA-F:]*|::1)\b'
+        match = re.search(ipv6_pattern, query)
+        if match:
+            return match.group(1)
+
+        return None
+
+    @staticmethod
     def extract_modifiers(query: str) -> Dict[str, bool]:
         """
         Extract query modifiers.

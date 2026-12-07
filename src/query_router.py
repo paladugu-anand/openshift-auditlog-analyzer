@@ -92,6 +92,16 @@ class QueryRouter:
         """
         query_lower = query_text.lower().strip()
 
+        # Check if IP address is present - handle as IP trace query
+        if parsed_query.ip_address:
+            jq_filter = self._build_ip_trace_filter(parsed_query)
+            return QueryRoute(
+                backend='jq',
+                reason=f'IP-based trace query - jq is 60x faster',
+                jq_filter=jq_filter,
+                estimated_time='2s'
+            )
+
         # Check for complex patterns first (these MUST use Python)
         for pattern in self.COMPLEX_PATTERNS:
             if re.search(pattern, query_lower):
@@ -158,7 +168,7 @@ class QueryRouter:
 
     def _build_trace_filter(self, parsed_query) -> str:
         """Build jq filter for trace query."""
-        actor = parsed_query.actor or parsed_query.entities.get('actor')
+        actor = parsed_query.actor
 
         if not actor:
             return None
@@ -170,6 +180,22 @@ class QueryRouter:
             find {self.audit_logs_glob} -name '*.log*' -exec zcat -f {{}} \\; 2>/dev/null |
             jq -c 'select(.user.username=="{actor_escaped}")' |
             jq -r '[.requestReceivedTimestamp?, .user.username?, .verb?, .objectRef.resource?, .objectRef.name?, .responseStatus.code?] | @tsv'
+        '''
+
+    def _build_ip_trace_filter(self, parsed_query) -> str:
+        """Build jq filter for IP-based trace query."""
+        ip_address = parsed_query.ip_address
+
+        if not ip_address:
+            return None
+
+        # Escape special characters for jq
+        ip_escaped = ip_address.replace('"', '\\"')
+
+        return f'''
+            find {self.audit_logs_glob} -name '*.log*' -exec zcat -f {{}} \\; 2>/dev/null |
+            jq -c 'select(.sourceIPs[]? == "{ip_escaped}")' |
+            jq -r '[.requestReceivedTimestamp?, .sourceIPs[0]?, .user.username?, .verb?, .objectRef.resource?, .objectRef.name?, .responseStatus.code?] | @tsv'
         '''
 
     def _build_audit_filter(self, parsed_query) -> str:

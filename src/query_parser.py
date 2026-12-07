@@ -24,6 +24,7 @@ class ParsedQuery:
         self.actor: Optional[str] = None           # Extracted actor
         self.resource: Optional[str] = None        # Extracted resource (type or type/name)
         self.verb: Optional[str] = None            # Extracted verb
+        self.ip_address: Optional[str] = None      # Extracted IP address
         self.modifiers: Dict[str, Any] = {}        # timeframe, source filter, etc.
         self.confidence: float = 0.0               # 0.0 - 1.0
         self.raw_query: str = ''                   # Original query
@@ -41,8 +42,8 @@ class QueryParser:
     # Each pattern has keywords and a base confidence boost
     PATTERNS = {
         'trace': {
-            'keywords': ['what did', 'what has', 'activity', 'actions', 'show me', 'trace'],
-            'indicators': ['do', 'done'],
+            'keywords': ['what did', 'what has', 'activity', 'actions', 'show me', 'trace', 'check', 'show', 'from'],
+            'indicators': ['do', 'done', 'from'],
             'base_confidence': 0.9,
         },
         'audit': {
@@ -103,6 +104,7 @@ class QueryParser:
         actors = self.entity_extractor.extract_actors(query)
         resources = self.entity_extractor.extract_resources(query)
         verbs = self.entity_extractor.extract_verbs(query)
+        ip_address = self.entity_extractor.extract_ip_address(query)
         timeframe = self.entity_extractor.extract_timeframe(query)
         modifiers = self.entity_extractor.extract_modifiers(query)
 
@@ -121,6 +123,9 @@ class QueryParser:
         if verbs:
             result.verb = verbs[0]  # Use first verb
 
+        if ip_address:
+            result.ip_address = ip_address
+
         # Store modifiers
         if timeframe:
             start_time, end_time = timeframe
@@ -133,7 +138,7 @@ class QueryParser:
         # Calculate overall confidence
         result.confidence = self._calculate_confidence(
             query_lower, query_type, type_confidence,
-            actors, resources, verbs, modifiers
+            actors, resources, verbs, ip_address, modifiers
         )
 
         return result
@@ -181,6 +186,7 @@ class QueryParser:
     def _calculate_confidence(self, query_lower: str, query_type: str,
                              type_confidence: float, actors: List[str],
                              resources: List[Tuple], verbs: List[str],
+                             ip_address: Optional[str],
                              modifiers: Dict) -> float:
         """
         Calculate overall confidence score.
@@ -192,12 +198,19 @@ class QueryParser:
             actors: Extracted actors
             resources: Extracted resources
             verbs: Extracted verbs
+            ip_address: Extracted IP address
             modifiers: Extracted modifiers
 
         Returns:
             Confidence score (0.0-1.0)
         """
         confidence = type_confidence
+
+        # Boost confidence significantly if IP address is present
+        # IP-based queries are very specific
+        if ip_address:
+            confidence = max(confidence, 0.95)
+            return min(1.0, confidence)
 
         # Adjust based on entity extraction success
         entity_count = 0
